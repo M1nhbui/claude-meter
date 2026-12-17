@@ -1,8 +1,9 @@
+import AppKit
 import MeterCore
 import SwiftUI
 
-/// The pinned window and login controls in the dropdown.
-struct PinControls: View {
+/// The settings in the dropdown.
+struct SettingsTile: View {
     let settings: PinSettings
     let loginItem: LoginItem
     let hasShortcut: Bool
@@ -20,9 +21,12 @@ struct PinControls: View {
                 Slider(value: binding(\.opacity), in: PinSettings.opacityRange)
                     .accessibilityLabel("Opacity")
                 Text("\(Int((settings.opacity * 100).rounded()))%")
-                    .monospacedDigit()
                     .frame(width: 40, alignment: .trailing)
             }
+            Toggle("Blur background", isOn: binding(\.blursBackground))
+                // "Fade text too" makes the whole window see-through, and then
+                // the blur has no visible effect.
+                .disabled(settings.fadesText)
             Toggle("Fade text too", isOn: binding(\.fadesText))
             Toggle("Click-through", isOn: binding(\.isClickThrough))
             Toggle("Launch at login", isOn: Binding(
@@ -32,12 +36,22 @@ struct PinControls: View {
             .disabled(!loginItem.isInstalled)
             if let message = loginItem.message {
                 Text(message)
-                    .font(.caption)
+                    .font(.system(size: 12))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            HStack {
+                Spacer()
+                Button("Quit") { NSApp.terminate(nil) }
+            }
         }
+        .font(.system(size: 13))
         .toggleStyle(.checkbox)
+        .tint(.normalLevel)
+        .padding(.horizontal, 13)
+        .padding(.vertical, 12)
+        // Not `.tile()`, because VoiceOver must reach each control.
+        .background(Color.tile, in: RoundedRectangle(cornerRadius: 12))
     }
 
     /// A binding lets a control read and change a value. `\.isPinned` is a key

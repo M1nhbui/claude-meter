@@ -15,11 +15,14 @@ public final class PinSettings {
     public var fadesText: Bool { didSet { save(fadesText, "fadesText") } }
     public var isClickThrough: Bool { didSet { save(isClickThrough, "isClickThrough") } }
 
-    /// Bottom-left corner of the window, or nil before the first drag.
-    public var position: CGPoint? {
+    public var blursBackground: Bool { didSet { save(blursBackground, "blursBackground") } }
+
+    /// Top-left corner of the window, or nil before the first drag. The top
+    /// stays in place when the height changes.
+    public var topLeft: CGPoint? {
         didSet {
-            store.set(position.map { Double($0.x) }, forKey: "positionX")
-            store.set(position.map { Double($0.y) }, forKey: "positionY")
+            store.set(topLeft.map { Double($0.x) }, forKey: "positionX")
+            store.set(topLeft.map { Double($0.y) }, forKey: "positionTop")
         }
     }
 
@@ -32,18 +35,23 @@ public final class PinSettings {
         isPinned = store.bool(forKey: "isPinned")
         fadesText = store.bool(forKey: "fadesText")
         isClickThrough = store.bool(forKey: "isClickThrough")
+        blursBackground = store.bool(forKey: "blursBackground")
+        topLeft = PinSettings.readTopLeft(store)
 
         let savedOpacity = store.object(forKey: "opacity") as? Double
         let range = PinSettings.opacityRange
         let opacityOrDefault = savedOpacity ?? PinSettings.defaultOpacity
         opacity = min(max(opacityOrDefault, range.lowerBound), range.upperBound)
+    }
 
-        if let x = store.object(forKey: "positionX") as? Double,
-           let y = store.object(forKey: "positionY") as? Double {
-            position = CGPoint(x: x, y: y)
-        } else {
-            position = nil
+    private static func readTopLeft(_ store: UserDefaults) -> CGPoint? {
+        guard let x = store.object(forKey: "positionX") as? Double else { return nil }
+        if let top = store.object(forKey: "positionTop") as? Double {
+            return CGPoint(x: x, y: top)
         }
+        // Older versions saved the bottom edge of a window 92 points high.
+        guard let bottom = store.object(forKey: "positionY") as? Double else { return nil }
+        return CGPoint(x: x, y: bottom + 92)
     }
 
     private func save(_ value: Any, _ key: String) {
@@ -52,14 +60,19 @@ public final class PinSettings {
     }
 }
 
-/// Where to put the pinned window. `screens` are the usable screen areas, with
-/// the main screen first. In macOS, y grows upward from the bottom.
-public func pinnedWindowOrigin(saved: CGPoint?, size: CGSize, screens: [CGRect]) -> CGPoint {
-    if let saved {
-        // Keep the saved place only if the window's center is on a screen. It
-        // may not be, for example after a monitor was unplugged.
-        let center = CGPoint(x: saved.x + size.width / 2, y: saved.y + size.height / 2)
-        if screens.contains(where: { $0.contains(center) }) { return saved }
+/// Where to put the pinned window. Returns its bottom-left corner, as AppKit
+/// expects. `topLeft` is the saved place. `screens` are the usable screen areas,
+/// with the main screen first. In macOS, y grows upward from the bottom.
+public func pinnedWindowOrigin(topLeft: CGPoint?, size: CGSize, screens: [CGRect]) -> CGPoint {
+    if let topLeft {
+        // Keep the saved place only if the top of the window is on a screen. It
+        // may not be, for example after a monitor was unplugged. The test must
+        // not use the height, because that changes with the number of sessions.
+        let handle = CGPoint(x: topLeft.x + size.width / 2, y: topLeft.y - 20)
+        if let screen = screens.first(where: { $0.contains(handle) }) {
+            // Moves up if the window is too tall to fit below its top edge.
+            return CGPoint(x: topLeft.x, y: max(screen.minY, topLeft.y - size.height))
+        }
     }
     guard let main = screens.first else { return .zero }
     let margin: CGFloat = 16

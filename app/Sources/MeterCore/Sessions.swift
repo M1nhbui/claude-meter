@@ -55,6 +55,17 @@ public struct Session: Decodable, Equatable {
         now - lastEventAt > Session.hiddenSeconds
     }
 
+    /// Stopped and inactive sessions do not need attention. A finished one does,
+    /// but only for a while.
+    func needsAttention(now: Double) -> Bool {
+        switch status {
+        case .needsYou: return true
+        case .done: return now - lastEventAt <= Session.inactiveSeconds
+        case .working: return !isInactive(now: now)
+        case .stopped: return false
+        }
+    }
+
     public func statusText(now: Double) -> String {
         isInactive(now: now) ? "Inactive" : status.label
     }
@@ -103,17 +114,4 @@ public func sessionsByUrgency(_ sessions: [Session], now: Double) -> [Session] {
         .filter { !$0.isHidden(now: now) }
         // Compares the ranks first, then the times.
         .sorted { (rank($0), -$0.lastEventAt) < (rank($1), -$1.lastEventAt) }
-}
-
-/// Picks the one session for the pinned window. Stopped and inactive sessions
-/// do not need attention. A finished one does, but only for a while.
-public func mostUrgentSession(_ sessions: [Session], now: Double) -> Session? {
-    sessionsByUrgency(sessions, now: now).first { session in
-        switch session.status {
-        case .needsYou: return true
-        case .done: return now - session.lastEventAt <= Session.inactiveSeconds
-        case .working: return !session.isInactive(now: now)
-        case .stopped: return false
-        }
-    }
 }

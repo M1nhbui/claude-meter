@@ -8,24 +8,37 @@ download, because that needs a paid Apple developer certificate.
 
 ### Menu bar item
 - Small ring plus text, for example `71% · 1h 48m` (5-hour usage, time to reset).
-- Green below 70%, yellow from 70%, red from 90%.
+- Teal below 70%, amber from 70%, red from 90%, gray for old data. The shades
+  differ for light and dark mode. Color is never the only signal: every status
+  also has an icon or a word.
 
 ### Dropdown (click the menu bar item)
-- 5-hour and weekly limits: percentage, bar, reset time, countdown.
-- Pace forecast under the 5-hour limit, weekly budget under the weekly limit.
-- List of all sessions with status.
-- "Updated Ns ago".
-- Controls: Pin to screen, opacity slider, Fade text too, Click-through,
-  Launch at login, Quit.
+Tiles on the normal macOS popover background, from top to bottom:
+1. An amber tile for each session that needs the user.
+2. The answer: will the usage last? See "Answer" in section 3.
+3. 5-hour and weekly limits side by side: percentage, bar, time to reset. Below
+   that, the reset clock time (5-hour) or the daily budget (weekly).
+4. The other sessions, two per row: Done, Working, Stopped, Inactive. Scrolls
+   after 6.
+5. Settings, only while open, and closed each time the dropdown opens: Pin to
+   screen, Opacity, Blur background, Fade text too, Click-through, Launch at
+   login, Quit.
+6. "Updated Ns ago", a pin button, and a settings button.
 
 ### Pinned window
-- Both limits, countdowns, and the one session that most needs attention
-  (Needs you, then Done, then Working).
+- Up to 3 sessions that need attention, in the dropdown order, then "2 more" if
+  there are others. Skips Stopped, Inactive, and Done after 15 minutes.
+- One row with the answer icon and both limits: `5h 37%, 2h 10m` and `7d 41%`.
+- The height follows the number of rows. The top edge stays in place, and the
+  window never goes below the screen.
 - Floats above other windows and follows the user across desktops. Should also
   show over full-screen apps (needs testing on this Mac).
 - Draggable. Clicking it must not take keyboard focus from the terminal.
 - Opacity 10% to 100%, default 60%. Fades only the background by default.
   "Fade text too" fades the whole window.
+- Blur background: blurs what is behind the window. Off by default, because it
+  changes the gray at low opacity. Uses clear glass on macOS 26 and later, and a
+  darker blur before that. Has no effect with "Fade text too".
 - Click-through: clicks pass to whatever is underneath. Off by default. Always
   reversible from the dropdown.
 - Default position: top-right corner. Remembers position and all settings.
@@ -85,20 +98,34 @@ project name (last folder of `cwd`), status, turn start time, last event time.
 Docs: https://code.claude.com/docs/en/hooks
 
 ## 3. App behavior
-- Countdown is calculated in the app and ticks between updates.
+- Countdown is calculated in the app and keeps going between updates.
 - Pace forecast for the 5-hour window:
   `elapsed = 5h - (resets_at - now)`,
   `time_to_limit = (100 - used) * elapsed / used`.
   Warn if `time_to_limit` is shorter than the time to reset. Show nothing in the
   first 10 minutes of a window or below 3% used, because it is too noisy.
-- Weekly budget, only in the dropdown:
+- Weekly budget:
   - `daily budget = (100 - used) / days left until resets_at`.
-  - If the average pace lasts: "Use about 12% a day to last until the reset".
-  - If it does not: "On pace to run out Friday. Use about 6% a day to last."
-  - With less than 1 day left: "47% left until the reset".
-  - At 100%: "Weekly limit reached", at any time in the window.
+  - Weekly tile: "Use 18% a day", or "47% left" with less than 1 day left.
+  - If the average pace does not last, the answer says so. This does not apply
+    with less than 1 day left.
+  - At 100% there is no budget.
   - Show nothing in the first 24 hours of the window or below 3% used.
   - Gray after 15 minutes without new data, like the limits. Hidden after 24 hours.
+- Answer, the first case that applies:
+
+  | Case | Headline | Detail |
+  |---|---|---|
+  | No data, or unreadable | No usage data | What to do |
+  | Newest data over 15 minutes old | Data is 42m old | Updates when you use Claude Code |
+  | Weekly limit at 100% | Weekly limit reached | Resets in 1d 6h |
+  | 5-hour limit at 100% | 5-hour limit reached | Resets in 48m |
+  | 5-hour runs out before the reset | Runs out in 13m | 35m before the reset |
+  | Weekly runs out before the reset | Week runs out Friday | Use about 6% a day to last |
+  | 5-hour pace lasts | Lasts until the reset | About 35% to spare at this pace |
+  | No forecast yet | Too early to tell | A forecast appears as you use Claude |
+
+  "To spare" is `100 - used * 5h / elapsed`, never below 0.
 - If `resets_at` has passed, show "Reset, waiting for new data", not the old number.
 - Gray out limits when the last update is more than 15 minutes old.
 - Mark a Working session inactive after 15 minutes without an event.

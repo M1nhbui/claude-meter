@@ -27,11 +27,13 @@ private final class DraggableHostingView: NSHostingView<PinnedView> {
 final class PinnedWindowController: NSObject, NSWindowDelegate {
     private let settings: PinSettings
     private let panel: NSPanel
+    private var isPlacing = false
 
     init(model: MeterModel, settings: PinSettings) {
         self.settings = settings
         panel = PinnedPanel(
-            contentRect: NSRect(origin: .zero, size: PinnedView.size),
+            // The view reports its real height as soon as it is drawn.
+            contentRect: NSRect(x: 0, y: 0, width: PinnedView.width, height: 92),
             // Non-activating: a click does not switch apps.
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
@@ -39,9 +41,15 @@ final class PinnedWindowController: NSObject, NSWindowDelegate {
         )
         super.init()
 
-        panel.contentView = DraggableHostingView(
-            rootView: PinnedView(model: model, settings: settings)
-        )
+        // `[weak self]` avoids a reference cycle, similar to std::weak_ptr.
+        let content = PinnedView(model: model, settings: settings) { [weak self] height in
+            // Waits until SwiftUI has finished its layout.
+            DispatchQueue.main.async { self?.setHeight(height) }
+        }
+        let hostingView = DraggableHostingView(rootView: content)
+        // This class sets the window size, so that the top edge stays in place.
+        hostingView.sizingOptions = []
+        panel.contentView = hostingView
         panel.level = .floating
         // Show on every desktop, and over full-screen apps.
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
@@ -55,11 +63,11 @@ final class PinnedWindowController: NSObject, NSWindowDelegate {
 
         NotificationCenter.default.addObserver(
             self,
-            selector: #selector(moveToSavedPosition),
+            selector: #selector(screensChanged),
             name: NSApplication.didChangeScreenParametersNotification,
             object: nil
         )
-        moveToSavedPosition()
+        place(height: panel.frame.height)
         applySettings()
     }
 
@@ -75,20 +83,34 @@ final class PinnedWindowController: NSObject, NSWindowDelegate {
         }
     }
 
-    @objc private func moveToSavedPosition() {
-        // The menu bar screen comes first in `NSScreen.screens`.
+    @objc private func screensChanged() {
+        place(height: panel.frame.height)
+    }
+
+    private func setHeight(_ height: CGFloat) {
+        if height != panel.frame.height { place(height: height) }
+    }
+
+    /// Moves the window to its saved place, with the given height.
+    private func place(height: CGFloat) {
+        let size = CGSize(width: PinnedView.width, height: height)
         let origin = pinnedWindowOrigin(
-            saved: settings.position,
-            size: panel.frame.size,
+            topLeft: settings.topLeft,
+            size: size,
+            // The menu bar screen comes first in `NSScreen.screens`.
             screens: NSScreen.screens.map(\.visibleFrame)
         )
-        panel.setFrameOrigin(origin)
+        isPlacing = true
+        panel.setFrame(NSRect(origin: origin, size: size), display: true)
+        isPlacing = false
     }
 
     func windowDidMove(_ notification: Notification) {
-        // Save only drags by the user. macOS also moves windows itself, for
-        // example when a monitor is unplugged.
-        let isDragging = NSEvent.pressedMouseButtons != 0
-        if isDragging { settings.position = panel.frame.origin }
+        // Save only drags by the user. The app also moves the window itself, and
+        // so does macOS, for example when a monitor is unplugged.
+        let isDragging = NSEvent.pressedMouseButtons != 0 && !isPlacing
+        if isDragging {
+            settings.topLeft = CGPoint(x: panel.frame.minX, y: panel.frame.maxY)
+        }
     }
 }

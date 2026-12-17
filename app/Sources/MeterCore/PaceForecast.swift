@@ -26,6 +26,13 @@ public enum PaceForecast: Equatable {
         return .lastsUntilReset
     }
 
+    /// How much is left at the reset if the average pace stays the same:
+    /// 100 minus the expected usage. Needs some elapsed time.
+    public static func percentageToSpare(for window: LimitWindow, now: Double) -> Double {
+        let elapsed = windowSeconds - (window.resetsAt - now)
+        return max(0, 100 - window.usedPercentage * windowSeconds / elapsed)
+    }
+
     /// Time until 100% at the average pace so far. Needs some usage, because it
     /// divides by the used percentage.
     static func secondsToLimit(for window: LimitWindow, elapsed: Double) -> Double {

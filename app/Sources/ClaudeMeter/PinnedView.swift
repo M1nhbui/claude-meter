@@ -1,93 +1,133 @@
 import MeterCore
 import SwiftUI
 
-/// Content of the pinned window. The size is fixed, so the window never jumps.
+/// Content of the pinned window: sessions first, limits last.
 struct PinnedView: View {
-    static let size = CGSize(width: 250, height: 92)
+    static let width: CGFloat = 240
 
     let model: MeterModel
     let settings: PinSettings
+    /// Called with the new height when the number of rows changes.
+    let onHeightChange: (CGFloat) -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            PinnedLimitRow(title: "5h", window: limits?.fiveHour, now: model.now)
-            PinnedLimitRow(title: "7d", window: limits?.sevenDay, now: model.now)
-            PinnedSessionRow(
-                session: mostUrgentSession(model.sessions, now: model.now),
-                now: model.now
-            )
+        rows
+            .padding(7)
+            .frame(width: Self.width)
+            // Uses the height the rows need, even while the window is smaller.
+            .fixedSize(horizontal: false, vertical: true)
+            .background { PinnedBackground(settings: settings) }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                onHeightChange(height)
+            }
+            // Stays at the top until the window has the new height.
+            .frame(maxHeight: .infinity, alignment: .top)
+    }
+
+    private var rows: some View {
+        let sessions = PinnedSessions(sessions: model.sessions, now: model.now)
+        return VStack(spacing: 0) {
+            ForEach(sessions.shown, id: \.id) { PinnedSessionRow(session: $0, now: model.now) }
+            if sessions.hiddenCount > 0 {
+                Text("\(sessions.hiddenCount) more")
+                    .font(.system(size: 11))
+                    // In line with the names above.
+                    .padding(.leading, 22)
+                    .pinnedRow(height: 20)
+            }
+            if sessions.shown.isEmpty {
+                Text("No active sessions").pinnedRow()
+            }
+            Rectangle()
+                .fill(.white.opacity(0.25))
+                .frame(height: 1)
+                .padding(.vertical, 3)
+            PinnedLimitsRow(state: model.state, now: model.now)
         }
         .font(.system(size: 12))
         .monospacedDigit()
         .lineLimit(1)
-        // Keeps the white text readable over light windows.
-        .shadow(color: .black.opacity(0.8), radius: 1.5)
-        .padding(.horizontal, 12)
-        .frame(width: Self.size.width, height: Self.size.height)
-        .background {
-            RoundedRectangle(cornerRadius: 12)
-                .fill(Color(white: 0.12))
-                // With "Fade text too", the whole window fades instead.
-                .opacity(settings.fadesText ? 1 : settings.opacity)
-        }
-    }
-
-    private var limits: UsageLimits? {
-        if case .loaded(let limits) = model.state { return limits }
-        return nil
+        .foregroundStyle(.white)
     }
 }
 
-private struct PinnedLimitRow: View {
-    let title: String
-    let window: LimitWindow?
-    let now: Double
-
-    var body: some View {
-        HStack(spacing: 8) {
-            Text(title).fontWeight(.medium)
-            if let window, !window.hasReset(now: now) {
-                currentLimit(window)
-            } else {
-                Text(window == nil ? "No data yet" : "Reset, waiting for new data")
-                    .foregroundStyle(.secondary)
-                Spacer()
-            }
-        }
-    }
-
-    private func currentLimit(_ window: LimitWindow) -> some View {
-        let isOld = window.isOld(now: now)
-        let level = isOld ? nil : UsageLevel(percentage: window.shownPercentage)
-        return HStack(spacing: 8) {
-            UsageBar(fraction: window.usedPercentage / 100, color: Color(nsColor: level.nsColor))
-            Text("\(window.shownPercentage)%")
-                .fontWeight(.semibold)
-                .frame(width: 38, alignment: .trailing)
-            Text(formatDuration(window.resetsAt - now))
-                .frame(width: 56, alignment: .trailing)
-        }
-        .opacity(isOld ? 0.5 : 1)
+extension View {
+    /// The shared shape of a row. The shadow keeps white text readable over
+    /// light windows. The amber row has dark text and needs none.
+    fileprivate func pinnedRow(height: CGFloat = 27, hasShadow: Bool = true) -> some View {
+        frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 8)
+            .frame(height: height)
+            .shadow(color: .black.opacity(hasShadow ? 0.8 : 0), radius: 1.5)
+            .accessibilityElement(children: .combine)
     }
 }
 
 private struct PinnedSessionRow: View {
-    let session: Session?
+    let session: Session
     let now: Double
 
     var body: some View {
-        HStack(spacing: 6) {
-            if let session {
-                Circle().fill(session.status.color).frame(width: 7, height: 7)
-                Text(session.status.label).fontWeight(.medium)
-                Text(session.project).truncationMode(.middle)
-                Spacer(minLength: 4)
-                Text(session.timeText(now: now))
-                    // The project name gets shorter first, not the time.
-                    .layoutPriority(1)
-            } else {
-                Text("No active sessions").foregroundStyle(.secondary)
-            }
+        let needsYou = session.status == .needsYou
+        HStack(spacing: 8) {
+            SessionIcon(session: session, now: now)
+            Text(session.project)
+                .font(.system(size: 13, weight: .semibold))
+                .truncationMode(.middle)
+            Spacer(minLength: 4)
+            Text(needsYou ? "Needs you" : statusAndTime)
+                // The project name gets shorter first, not the status.
+                .layoutPriority(1)
+        }
+        .foregroundStyle(needsYou ? Color.needsYouText : .white)
+        .pinnedRow(hasShadow: !needsYou)
+        .background(
+            needsYou ? Color.needsYouBackground : .clear,
+            in: RoundedRectangle(cornerRadius: 7)
+        )
+    }
+
+    private var statusAndTime: String {
+        "\(session.statusText(now: now)), \(session.timeText(now: now))"
+    }
+}
+
+private struct PinnedLimitsRow: View {
+    let state: LimitsState
+    let now: Double
+
+    var body: some View {
+        let answer = Answer.make(state: state, now: now)
+        let limits = PinnedLimits(state: state, now: now)
+        HStack(spacing: 8) {
+            Image(systemName: answer.icon.symbol)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(answer.level.pinnedColor)
+                .frame(width: 14, height: 14)
+                // VoiceOver reads the answer instead of the icon's name.
+                .accessibilityLabel(answer.headline)
+            Text(limits.fiveHour)
+            Spacer(minLength: 4)
+            if let sevenDay = limits.sevenDay { Text(sevenDay) }
+        }
+        .fontWeight(.medium)
+        .pinnedRow()
+    }
+}
+
+/// The see-through gray, with a thin outline and an optional blur behind it.
+private struct PinnedBackground: View {
+    let settings: PinSettings
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 12)
+        ZStack {
+            if settings.blursBackground && !settings.fadesText { BackgroundBlur(cornerRadius: 12) }
+            shape
+                .fill(Color(white: 0.12))
+                // With "Fade text too", the whole window fades instead.
+                .opacity(settings.fadesText ? 1 : settings.opacity)
+            shape.strokeBorder(.white.opacity(0.2), lineWidth: 1)
         }
     }
 }

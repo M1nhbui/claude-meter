@@ -1,5 +1,3 @@
-import Foundation
-
 /// Advice for spreading the weekly limit over the days that are left.
 public enum WeeklyBudget: Equatable {
     case limitReached
@@ -36,40 +34,16 @@ public enum WeeklyBudget: Equatable {
         return .lastsUntilReset(dailyPercentage: dailyPercentage)
     }
 
-    public var isWarning: Bool {
-        switch self {
-        case .limitReached, .runsOutEarly: return true
-        case .lastDay, .lastsUntilReset: return false
-        }
-    }
-
-    /// The time zone decides which day it is. Tests pass a fixed one.
-    public func text(timeZone: TimeZone = .current) -> String {
+    /// A short line for the weekly tile, or nil if there is no budget to give.
+    public var tileText: String? {
         switch self {
         case .limitReached:
-            return "Weekly limit reached"
+            return nil
         case .lastDay(let percentageLeft):
-            return "\(percentageLeft)% left until the reset"
-        case .lastsUntilReset(let daily):
-            return "Use \(formatDaily(daily)) a day to last until the reset"
-        case .runsOutEarly(let time, let daily):
-            let day = formatWeekday(time, timeZone: timeZone)
-            return "On pace to run out \(day). Use \(formatDaily(daily)) a day to last."
+            return "\(percentageLeft)% left"
+        case .lastsUntilReset(let daily), .runsOutEarly(_, let daily):
+            let amount = daily < 1 ? "under 1%" : "\(Int(daily.rounded()))%"
+            return "Use \(amount) a day"
         }
-    }
-
-    private func formatDaily(_ percentage: Double) -> String {
-        // "About 0%" would not be useful.
-        if percentage < 1 { return "less than 1%" }
-        return "about \(Int(percentage.rounded()))%"
-    }
-
-    private func formatWeekday(_ timestamp: Double, timeZone: TimeZone) -> String {
-        let formatter = DateFormatter()
-        // English, like the rest of the text.
-        formatter.locale = Locale(identifier: "en_US")
-        formatter.timeZone = timeZone
-        formatter.dateFormat = "EEEE" // The full name of the day.
-        return formatter.string(from: Date(timeIntervalSince1970: timestamp))
     }
 }

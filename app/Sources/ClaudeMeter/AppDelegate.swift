@@ -12,6 +12,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         withLength: NSStatusItem.variableLength
     )
     private let popover = NSPopover()
+    private let dropdownState = DropdownState()
     private var shownSummary: MenuBarSummary?
     private var pinnedWindow: PinnedWindowController?
     private var shortcut: GlobalShortcut?
@@ -44,6 +45,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             settings: settings,
             loginItem: loginItem,
             notifier: notifier,
+            state: dropdownState,
             hasShortcut: shortcut?.isRegistered ?? false
         )
         let controller = NSHostingController(rootView: dropdown)
@@ -86,6 +88,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         model.refresh()
+        dropdownState.isShowingSettings = false
         // The user may have changed these in System Settings.
         loginItem.refresh()
         notifier.refreshPermission()

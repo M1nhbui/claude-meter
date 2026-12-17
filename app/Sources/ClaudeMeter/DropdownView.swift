@@ -1,166 +1,121 @@
 import AppKit
 import MeterCore
+import Observation
 import SwiftUI
 
-/// The panel that opens from the menu bar item.
+/// What the dropdown remembers while it is open.
+/// SwiftUI's own `@State` would be usual here, but it needs the full Xcode.
+@Observable
+final class DropdownState {
+    var isShowingSettings = false
+}
+
+/// The panel that opens from the menu bar item, made of tiles.
 struct DropdownView: View {
+    static let spacing: CGFloat = 8
+
     let model: MeterModel
     let settings: PinSettings
     let loginItem: LoginItem
     let notifier: Notifier
+    let state: DropdownState
     let hasShortcut: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            if let message = statusMessage(state: model.state, now: model.now) {
-                Label(message, systemImage: "exclamationmark.triangle")
-                    .font(.callout)
-                    // Lets long text wrap instead of being cut off.
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+        let sessions = sessionsByUrgency(model.sessions, now: model.now)
+        let waiting = sessions.filter { $0.status == .needsYou }
+        let others = sessions.filter { $0.status != .needsYou }
+
+        VStack(spacing: Self.spacing) {
+            ForEach(waiting, id: \.id) { NeedsYouTile(session: $0, now: model.now) }
+            AnswerTile(answer: Answer.make(state: model.state, now: model.now))
             if case .loaded(let limits) = model.state {
-                LimitRow(title: "5-hour limit", window: limits.fiveHour, now: model.now)
-                ForecastRow(window: limits.fiveHour, now: model.now)
-                LimitRow(title: "Weekly limit", window: limits.sevenDay, now: model.now)
-                BudgetRow(window: limits.sevenDay, now: model.now)
+                LimitTiles(limits: limits, now: model.now)
             }
-            Divider()
-            SessionList(
-                sessions: sessionsByUrgency(model.sessions, now: model.now),
-                now: model.now
-            )
-            Divider()
-            PinControls(settings: settings, loginItem: loginItem, hasShortcut: hasShortcut)
+            if sessions.isEmpty {
+                NoteText("No recent sessions")
+            } else {
+                SessionTiles(sessions: others, now: model.now)
+            }
+            if state.isShowingSettings {
+                SettingsTile(settings: settings, loginItem: loginItem, hasShortcut: hasShortcut)
+            }
             if notifier.isBlocked {
-                Text("Alerts are off. Allow them in System Settings > Notifications.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                NoteText("Alerts are off. Allow them in System Settings > Notifications.")
             }
-            Divider()
             footer
         }
-        .padding(16)
-        .frame(width: 290)
+        .monospacedDigit()
+        .padding(10)
+        .frame(width: 320)
     }
 
     private var footer: some View {
-        HStack {
+        HStack(spacing: 8) {
             if case .loaded(let limits) = model.state, let lastUpdate = limits.lastUpdate {
                 Text("Updated \(formatDuration(model.now - lastUpdate)) ago")
-                    .font(.caption)
-                    .monospacedDigit()
+                    .font(.system(size: 12))
                     .foregroundStyle(.secondary)
             }
             Spacer()
-            Button("Quit") { NSApp.terminate(nil) }
-        }
-    }
-}
-
-/// One limit: title, percentage, bar, reset time, and countdown.
-struct LimitRow: View {
-    let title: String
-    let window: LimitWindow?
-    let now: Double
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            if let window, !window.hasReset(now: now) {
-                currentLimit(window)
-            } else {
-                Text(title).fontWeight(.medium)
-                Text(window == nil ? "No data yet" : "Reset, waiting for new data")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+            FooterButton(symbol: "pin", label: "Pin to screen", isOn: settings.isPinned) {
+                settings.isPinned.toggle()
+            }
+            FooterButton(
+                symbol: "slider.horizontal.3", label: "Settings",
+                isOn: state.isShowingSettings
+            ) {
+                state.isShowingSettings.toggle()
             }
         }
-    }
-
-    // `@ViewBuilder` lets a function return several views, like `body` does.
-    @ViewBuilder
-    private func currentLimit(_ window: LimitWindow) -> some View {
-        let isOld = window.isOld(now: now)
-        let level = isOld ? nil : UsageLevel(percentage: window.shownPercentage)
-        Group {
-            HStack {
-                Text(title).fontWeight(.medium)
-                Spacer()
-                Text("\(window.shownPercentage)%").fontWeight(.semibold)
-            }
-            UsageBar(fraction: window.usedPercentage / 100, color: Color(nsColor: level.nsColor))
-            HStack {
-                Text("Resets \(formatResetTime(window.resetsAt))")
-                Spacer()
-                Text("in \(formatDuration(window.resetsAt - now, showSeconds: true))")
-            }
-            .font(.caption)
-            .foregroundStyle(.secondary)
-        }
-        .monospacedDigit()
-        .opacity(isOld ? 0.5 : 1)
-    }
-
-    /// For example "Thu 2:00 PM". Follows the Mac's own time format.
-    private func formatResetTime(_ timestamp: Double) -> String {
-        Date(timeIntervalSince1970: timestamp)
-            .formatted(.dateTime.weekday(.abbreviated).hour().minute())
+        .padding(.leading, 5)
     }
 }
 
-struct UsageBar: View {
-    let fraction: Double
-    let color: Color
-
-    var body: some View {
-        // GeometryReader gives the available width.
-        GeometryReader { geometry in
-            ZStack(alignment: .leading) {
-                Capsule().fill(.quaternary)
-                Capsule().fill(color).frame(width: geometry.size.width * min(1, fraction))
-            }
-        }
-        .frame(height: 6)
-    }
-}
-
-struct ForecastRow: View {
-    let window: LimitWindow?
-    let now: Double
-
-    var body: some View {
-        // `flatMap` runs the closure only when there is a window.
-        let forecast = window.flatMap { PaceForecast.make(for: $0, now: now) }
-        if let text = forecastText(forecast) {
-            NoteRow(text: text, isWarning: forecast != .lastsUntilReset)
-        }
-    }
-}
-
-struct BudgetRow: View {
-    let window: LimitWindow?
-    let now: Double
-
-    var body: some View {
-        if let window, let budget = WeeklyBudget.make(for: window, now: now) {
-            let isOld = window.isOld(now: now)
-            NoteRow(text: budget.text(), isWarning: budget.isWarning, isOld: isOld)
-        }
-    }
-}
-
-/// A small line of advice under a limit.
-private struct NoteRow: View {
+/// A small line of text between the tiles.
+private struct NoteText: View {
     let text: String
-    let isWarning: Bool
-    var isOld = false
+
+    init(_ text: String) { self.text = text }
 
     var body: some View {
-        Label(text, systemImage: isWarning ? "exclamationmark.triangle.fill" : "checkmark.circle")
-            .font(.caption)
-            // Old data keeps its icon, but is always gray.
-            .foregroundStyle(isWarning && !isOld ? Color.orange : Color.secondary)
-            .opacity(isOld ? 0.5 : 1)
+        Text(text)
+            .font(.system(size: 12))
+            .foregroundStyle(.secondary)
+            // Lets long text wrap instead of being cut off.
             .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 5)
     }
+}
+
+/// A footer button. It is filled while its setting is on.
+private struct FooterButton: View {
+    let symbol: String
+    let label: String
+    let isOn: Bool
+    let action: () -> Void
+
+    // `@Environment` reads a value from the surrounding views.
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(isOn ? onColor : Color.primary)
+                .frame(width: 30, height: 26)
+                .background(
+                    isOn ? Color.normalLevel : Color.tile,
+                    in: RoundedRectangle(cornerRadius: 7)
+                )
+        }
+        .buttonStyle(.plain)
+        .help(label)
+        .accessibilityLabel(label)
+        .accessibilityValue(isOn ? "On" : "Off")
+    }
+
+    /// The normal color is dark in light mode, and light in dark mode.
+    private var onColor: Color { colorScheme == .dark ? .black : .white }
 }

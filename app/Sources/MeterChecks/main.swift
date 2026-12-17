@@ -40,8 +40,6 @@ func checkCountdown() {
     check("countdown: minutes", formatDuration(minute), "1m")
     check("countdown: seconds", formatDuration(59.9), "59s")
     check("countdown: past", formatDuration(-5), "0s")
-    check("countdown: with seconds", formatDuration(hour + 125, showSeconds: true), "1h 2m 5s")
-    check("countdown: days skip seconds", formatDuration(25 * hour, showSeconds: true), "1d 1h")
     let target = window(50, resetsIn: 10)
     check("countdown: ticks", formatDuration(target.resetsAt - (now + 1)), "9s")
 }
@@ -65,9 +63,15 @@ func checkForecast() {
     check("forecast: 100%", forecast(100, resetsIn: hour), .limitReached)
     check("forecast: 100% early", forecast(100, resetsIn: 5 * hour - 60), .limitReached)
     check("forecast: old data", forecast(50, resetsIn: 3 * hour, age: 901), nil)
-    check("forecast: text", forecastText(.reachesLimit(inSeconds: 2 * hour)),
-          "At this pace, you reach the limit in 2h 0m")
-    check("forecast: no text", forecastText(nil), nil)
+
+    func spare(_ used: Double, resetsIn: Double) -> Double {
+        PaceForecast.percentageToSpare(for: window(used, resetsIn: resetsIn), now: now)
+    }
+    // 40% in 4h means 50% after 5h.
+    check("to spare: steady pace", spare(40, resetsIn: hour), 50)
+    check("to spare: even pace", spare(50, resetsIn: 2.5 * hour), 0)
+    check("to spare: never below 0", spare(90, resetsIn: 3 * hour), 0)
+    check("to spare: nothing used", spare(0, resetsIn: hour), 100)
 }
 
 func checkMenuBar() {
@@ -91,16 +95,82 @@ func checkMenuBar() {
           MenuBarSummary(state: loaded(nil, window(5, resetsIn: hour)), now: now).text, "No data")
 }
 
-func checkMessages() {
-    let fresh = loaded(window(5, resetsIn: hour, age: 900))
-    check("message: 15 minutes is still fine", statusMessage(state: fresh, now: now), nil)
-    let old = loaded(window(5, resetsIn: hour, age: 20 * minute))
-    check("message: old", statusMessage(state: old, now: now),
-          "This data is 20m old. It updates when you use Claude Code.")
-    check("message: missing", statusMessage(state: .missing, now: now) != nil, true)
-    check("message: damaged", statusMessage(state: .unreadable, now: now) != nil, true)
-    let oneOld = loaded(window(5, resetsIn: hour, age: hour), window(5, resetsIn: hour))
-    check("message: newest update counts", statusMessage(state: oneOld, now: now), nil)
+func checkAnswer() {
+    // `now` is a Friday in this time zone.
+    let utc = TimeZone(identifier: "UTC")!
+    func answer(_ fiveHour: LimitWindow?, _ sevenDay: LimitWindow? = nil) -> Answer {
+        Answer.make(state: loaded(fiveHour, sevenDay), now: now, timeZone: utc)
+    }
+    func headline(_ fiveHour: LimitWindow?, _ sevenDay: LimitWindow? = nil) -> String {
+        answer(fiveHour, sevenDay).headline
+    }
+    let lasting = window(40, resetsIn: hour)
+    let tooFast = window(50, resetsIn: 3 * hour)
+    let fullFiveHour = window(100, resetsIn: 48 * minute)
+    let lastingWeek = window(40, resetsIn: 4 * day)
+    let fastWeek = window(60, resetsIn: 4 * day)
+    let fullWeek = window(100, resetsIn: 30 * hour)
+
+    // Each case on its own.
+    let missing = Answer.make(state: .missing, now: now)
+    check("answer: no data", missing.headline, "No usage data")
+    check("answer: no data, icon", missing.icon, .clock)
+    let unreadable = Answer.make(state: .unreadable, now: now)
+    check("answer: unreadable", unreadable.headline, "No usage data")
+    check("answer: unreadable has its own help", unreadable.detail != missing.detail, true)
+    check("answer: old data", answer(window(62, resetsIn: hour, age: 42 * minute)),
+          Answer(icon: .clock, headline: "Data is 42m old",
+                 detail: "Updates when you use Claude Code", level: nil))
+    check("answer: weekly limit reached", answer(lasting, fullWeek),
+          Answer(icon: .warning, headline: "Weekly limit reached",
+                 detail: "Resets in 1d 6h", level: .critical))
+    check("answer: 5-hour limit reached", answer(fullFiveHour, lastingWeek),
+          Answer(icon: .warning, headline: "5-hour limit reached",
+                 detail: "Resets in 48m", level: .critical))
+    check("answer: 5-hour runs out", answer(tooFast, lastingWeek),
+          Answer(icon: .warning, headline: "Runs out in 2h 0m",
+                 detail: "1h 0m before the reset", level: .warning))
+    check("answer: week runs out", answer(lasting, fastWeek),
+          Answer(icon: .warning, headline: "Week runs out Sunday",
+                 detail: "Use about 10% a day to last", level: .warning))
+    check("answer: lasts", answer(lasting, lastingWeek),
+          Answer(icon: .check, headline: "Lasts until the reset",
+                 detail: "About 50% to spare at this pace", level: .normal))
+    check("answer: too early", answer(window(1, resetsIn: 4 * hour), lastingWeek),
+          Answer(icon: .clock, headline: "Too early to tell",
+                 detail: "A forecast appears as you use Claude", level: nil))
+
+    // Two cases at once: the earlier row of the table wins.
+    let oldFullWeek = window(100, resetsIn: day, age: 901)
+    check("answer: old data before a full week",
+          headline(window(100, resetsIn: hour, age: 901), oldFullWeek), "Data is 15m old")
+    check("answer: week before 5-hour, both full", headline(fullFiveHour, fullWeek),
+          "Weekly limit reached")
+    check("answer: full week before running out", headline(tooFast, fullWeek),
+          "Weekly limit reached")
+    check("answer: full 5-hour before a fast week", headline(fullFiveHour, fastWeek),
+          "5-hour limit reached")
+    check("answer: 5-hour before a fast week", headline(tooFast, fastWeek), "Runs out in 2h 0m")
+    check("answer: fast week when it is too early for 5-hour",
+          headline(window(1, resetsIn: 4 * hour), fastWeek), "Week runs out Sunday")
+
+    // Limits of the rules.
+    check("answer: 15 minutes is not old", headline(window(40, resetsIn: hour, age: 900)),
+          "Lasts until the reset")
+    check("answer: newest update counts",
+          headline(window(40, resetsIn: hour, age: hour), lastingWeek), "Too early to tell")
+    check("answer: 99% is not reached", headline(window(99, resetsIn: minute)),
+          "Lasts until the reset")
+    check("answer: full, but has reset", headline(window(100, resetsIn: 0), lastingWeek),
+          "Too early to tell")
+    check("answer: full week, but has reset", headline(lasting, window(100, resetsIn: 0)),
+          "Lasts until the reset")
+    check("answer: nothing to spare", answer(window(50, resetsIn: 2.5 * hour)).detail,
+          "Less than 1% to spare at this pace")
+    check("answer: tiny weekly budget", answer(lasting, window(99, resetsIn: 2 * day)).detail,
+          "Use less than 1% a day to last")
+    check("answer: red from 90%", answer(window(90, resetsIn: hour)).level, .critical)
+    check("answer: amber below 90%", answer(window(89, resetsIn: hour)).level, .warning)
 }
 
 func checkReader() throws {
@@ -145,22 +215,33 @@ func checkSessions() throws {
         Session(id: id, project: "p", status: status,
                 turnStartedAt: now - age - 60, lastEventAt: now - age)
     }
-    func urgent(_ sessions: Session...) -> String? {
-        mostUrgentSession(sessions, now: now)?.id
+    func pinned(_ sessions: Session...) -> [String] {
+        PinnedSessions(sessions: sessions, now: now).shown.map(\.id)
     }
     let working = session("working", .working, age: 1)
     let done = session("done", .done, age: 100)
     let needsYou = session("needs", .needsYou, age: 1000)
-    check("session: needs you is first", urgent(working, done, needsYou), "needs")
-    check("session: done before working", urgent(working, done), "done")
-    check("session: working", urgent(working), "working")
-    check("session: newest of equals", urgent(done, session("newer", .done, age: 5)), "newer")
-    check("session: stopped is not shown", urgent(session("s", .stopped, age: 1)), nil)
-    check("session: at 15 minutes", urgent(session("w", .working, age: 900)), "w")
-    check("session: inactive after 15 minutes", urgent(session("w", .working, age: 901)), nil)
-    check("session: none", urgent(), nil)
-    check("session: old done gives way to working",
-          urgent(session("old", .done, age: 901), working), "working")
+    check("pinned: order", pinned(working, done, needsYou), ["needs", "done", "working"])
+    check("pinned: newest of equals",
+          pinned(done, session("newer", .done, age: 5)), ["newer", "done"])
+    check("pinned: stopped is not shown", pinned(session("s", .stopped, age: 1)), [])
+    check("pinned: working at 15 minutes", pinned(session("w", .working, age: 900)), ["w"])
+    check("pinned: inactive after 15 minutes", pinned(session("w", .working, age: 901)), [])
+    check("pinned: done at 15 minutes", pinned(session("d", .done, age: 900)), ["d"])
+    check("pinned: done after 15 minutes", pinned(session("d", .done, age: 901), working),
+          ["working"])
+    check("pinned: needs you stays", pinned(session("n", .needsYou, age: 11 * hour)), ["n"])
+    check("pinned: hidden after 12 hours",
+          pinned(session("n", .needsYou, age: 12 * hour + 1)), [])
+    check("pinned: none", pinned(), [])
+
+    let more = [session("w2", .working, age: 2), session("w3", .working, age: 3)]
+    let ignored = [session("s", .stopped, age: 1), session("i", .working, age: 901)]
+    let five = PinnedSessions(sessions: more + ignored + [working, done, needsYou], now: now)
+    check("pinned: at most three", five.shown.map(\.id), ["needs", "done", "working"])
+    check("pinned: counts only relevant sessions", five.hiddenCount, 2)
+    check("pinned: three need no extra row",
+          PinnedSessions(sessions: ignored + [working, done, needsYou], now: now).hiddenCount, 0)
     let hour12 = 12 * hour
     let all = [
         session("inactive", .working, age: 901), session("stopped", .stopped, age: 1), working,
@@ -208,7 +289,8 @@ func checkPinSettings() {
     check("settings: default opacity", settings.opacity, 0.6)
     check("settings: click-through is off", settings.isClickThrough, false)
     check("settings: fade text is off", settings.fadesText, false)
-    check("settings: no position yet", settings.position, nil)
+    check("settings: blur is off", settings.blursBackground, false)
+    check("settings: no position yet", settings.topLeft, nil)
 
     var changeCount = 0
     settings.onChange = { changeCount += 1 }
@@ -216,33 +298,66 @@ func checkPinSettings() {
     settings.opacity = 0.35
     settings.fadesText = true
     settings.isClickThrough = true
-    settings.position = CGPoint(x: -300, y: 40.5)
-    check("settings: reports changes", changeCount, 4)
+    settings.blursBackground = true
+    settings.topLeft = CGPoint(x: -300, y: 40.5)
+    check("settings: reports changes", changeCount, 5)
 
     let restarted = PinSettings(store: store)
     check("settings: keeps pinned", restarted.isPinned, true)
     check("settings: keeps opacity", restarted.opacity, 0.35)
     check("settings: keeps fade text", restarted.fadesText, true)
     check("settings: keeps click-through", restarted.isClickThrough, true)
-    check("settings: keeps position", restarted.position, CGPoint(x: -300, y: 40.5))
+    check("settings: keeps blur", restarted.blursBackground, true)
+    check("settings: keeps position", restarted.topLeft, CGPoint(x: -300, y: 40.5))
+
+    // A position from an older version is the bottom edge.
+    store.removeObject(forKey: "positionTop")
+    store.set(100.0, forKey: "positionY")
+    check("settings: converts the old position", PinSettings(store: store).topLeft,
+          CGPoint(x: -300, y: 192))
 
     store.set(0.0, forKey: "opacity")
     check("settings: never invisible", PinSettings(store: store).opacity, 0.1)
 }
 
 func checkPinnedPosition() {
-    let size = CGSize(width: 200, height: 100)
     let main = CGRect(x: 0, y: 0, width: 1000, height: 800)
     let left = CGRect(x: -1000, y: 0, width: 1000, height: 800)
-    func origin(_ saved: CGPoint?, _ screens: [CGRect]) -> CGPoint {
-        pinnedWindowOrigin(saved: saved, size: size, screens: screens)
+    func origin(_ topLeft: CGPoint?, _ screens: [CGRect], height: CGFloat = 100) -> CGPoint {
+        pinnedWindowOrigin(topLeft: topLeft, size: CGSize(width: 200, height: height),
+                           screens: screens)
     }
     let topRight = CGPoint(x: 784, y: 684)
-    let onLeft = CGPoint(x: -500, y: 300)
+    let saved = CGPoint(x: 10, y: 400)
+    let onLeft = CGPoint(x: -500, y: 400)
     check("position: default is top right", origin(nil, [main, left]), topRight)
-    check("position: saved", origin(CGPoint(x: 10, y: 20), [main]), CGPoint(x: 10, y: 20))
-    check("position: second screen", origin(onLeft, [main, left]), onLeft)
+    check("position: default keeps its top", origin(nil, [main], height: 150).y + 150, 784)
+    check("position: saved", origin(saved, [main]), CGPoint(x: 10, y: 300))
+    check("position: grows downward", origin(saved, [main], height: 150), CGPoint(x: 10, y: 250))
+    check("position: second screen", origin(onLeft, [main, left]), CGPoint(x: -500, y: 300))
     check("position: screen was unplugged", origin(onLeft, [main]), topRight)
+
+    let low = CGPoint(x: 10, y: 80)
+    check("position: never below the screen", origin(low, [main]), CGPoint(x: 10, y: 0))
+    check("position: returns when it fits again", origin(low, [main], height: 60),
+          CGPoint(x: 10, y: 20))
+}
+
+func checkPinnedLimits() {
+    func texts(_ fiveHour: LimitWindow?, _ sevenDay: LimitWindow?) -> [String?] {
+        let limits = PinnedLimits(state: loaded(fiveHour, sevenDay), now: now)
+        return [limits.fiveHour, limits.sevenDay]
+    }
+    let fiveHour = window(37, resetsIn: 130 * minute)
+    let week = window(41, resetsIn: 3 * day)
+    check("pinned limits: both", texts(fiveHour, week), ["5h 37%, 2h 10m", "7d 41%"])
+    check("pinned limits: reset", texts(window(90, resetsIn: 0), week), ["5h Reset", "7d 41%"])
+    check("pinned limits: week reset", texts(fiveHour, window(90, resetsIn: -1)),
+          ["5h 37%, 2h 10m", "7d Reset"])
+    check("pinned limits: one missing", texts(nil, week), ["5h No data yet", "7d 41%"])
+    check("pinned limits: both missing", texts(nil, nil), ["No data yet", nil])
+    check("pinned limits: no file",
+          PinnedLimits(state: .missing, now: now).fiveHour, "No data yet")
 }
 
 func checkLimitAlerts() {
@@ -337,33 +452,29 @@ func checkWeeklyBudget() {
     func budget(_ used: Double, daysLeft: Double, age: Double = 0) -> WeeklyBudget? {
         WeeklyBudget.make(for: window(used, resetsIn: daysLeft * day, age: age), now: now)
     }
-    // `now` is a Friday in this time zone.
-    let utc = TimeZone(identifier: "UTC")!
     func text(_ used: Double, daysLeft: Double) -> String? {
-        budget(used, daysLeft: daysLeft)?.text(timeZone: utc)
+        budget(used, daysLeft: daysLeft)?.tileText
     }
 
     // 40% in 3 days means the other 60% takes 4.5 days. The reset is 4 away.
     check("weekly: lasts", budget(40, daysLeft: 4), .lastsUntilReset(dailyPercentage: 15))
-    check("weekly: lasts, text", text(40, daysLeft: 4),
-          "Use about 15% a day to last until the reset")
+    check("weekly: lasts, text", text(40, daysLeft: 4), "Use 15% a day")
     // 60% in 3 days means the other 40% takes 2 days.
     check("weekly: too fast", budget(60, daysLeft: 4),
           .runsOutEarly(at: now + 2 * day, dailyPercentage: 10))
-    check("weekly: too fast, text", text(60, daysLeft: 4),
-          "On pace to run out Sunday. Use about 10% a day to last.")
+    check("weekly: too fast, text", text(60, daysLeft: 4), "Use 10% a day")
     check("weekly: even pace", budget(50, daysLeft: 3.5),
           .lastsUntilReset(dailyPercentage: 50 / 3.5))
-    check("weekly: tiny budget", text(99, daysLeft: 2),
-          "On pace to run out Friday. Use less than 1% a day to last.")
+    check("weekly: tiny budget", text(99, daysLeft: 2), "Use under 1% a day")
 
     check("weekly: exactly 1 day left", budget(40, daysLeft: 1),
           .lastsUntilReset(dailyPercentage: 60))
-    check("weekly: less than 1 day left", text(53, daysLeft: 0.99), "47% left until the reset")
+    check("weekly: less than 1 day left", text(53, daysLeft: 0.99), "47% left")
     check("weekly: last day, even if too fast", budget(99, daysLeft: 0.99),
           .lastDay(percentageLeft: 1))
 
-    check("weekly: 100%", text(100, daysLeft: 3), "Weekly limit reached")
+    check("weekly: 100%", budget(100, daysLeft: 3), .limitReached)
+    check("weekly: no budget at 100%", text(100, daysLeft: 3), nil)
     check("weekly: 100% on the first day", budget(100, daysLeft: 6.5), .limitReached)
     check("weekly: 100% on the last day", budget(100, daysLeft: 0.5), .limitReached)
 
@@ -379,11 +490,6 @@ func checkWeeklyBudget() {
     check("weekly: data is 24 hours old", budget(40, daysLeft: 4, age: day) != nil, true)
     check("weekly: data is older", budget(40, daysLeft: 4, age: day + 1), nil)
     check("weekly: after the reset", budget(40, daysLeft: 0), nil)
-
-    check("weekly: warning colors",
-          [budget(40, daysLeft: 4), budget(60, daysLeft: 4), budget(50, daysLeft: 0.5),
-           budget(100, daysLeft: 4)].map { $0?.isWarning },
-          [false, true, false, true])
 }
 
 func checkSessionAlerts() {
@@ -421,9 +527,10 @@ checkSessionAlerts()
 try checkSessions()
 checkPinSettings()
 checkPinnedPosition()
+checkPinnedLimits()
 checkForecast()
 checkMenuBar()
-checkMessages()
+checkAnswer()
 try checkReader()
 
 print("\n\(checkCount) checks, \(failureCount) failed")
