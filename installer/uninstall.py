@@ -38,7 +38,7 @@ def main():
     new_text = format_settings(old_text, settings, new_settings)
 
     diff_id = show_diff(arguments.settings, old_text, new_text)
-    if not is_approved(arguments, diff_id):
+    if not is_approved(arguments, diff_id, new_text != old_text):
         return
     # Stop using the scripts before deleting them.
     replace_settings(arguments.settings, old_text, new_text)

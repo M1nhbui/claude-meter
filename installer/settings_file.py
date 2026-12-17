@@ -96,10 +96,11 @@ def ask_for_approval():
     return False
 
 
-def is_approved(arguments, diff_id):
+def is_approved(arguments, diff_id, has_change):
     """Return False for a dry run. Stop if a different diff was approved."""
     if arguments.ask:
-        return ask_for_approval()
+        # Without a change to the settings there is nothing to ask about.
+        return ask_for_approval() if has_change else True
     if arguments.apply is None:
         print("Dry run: nothing was changed.")
         print(f"To make this change, run again with: --apply {diff_id}")

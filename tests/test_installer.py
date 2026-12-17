@@ -168,6 +168,18 @@ class InstallerTest(TemporaryStateTest):
         self.run_script(uninstaller, "yes\n", arguments)
         self.assertEqual(self.settings.read_text(), self.original)
 
+    def test_ask_does_not_ask_when_nothing_changes(self):
+        self.apply("install.py")
+        installed = self.settings.read_text()
+        (self.state_dir / "bin" / "hook.py").write_text("old version")
+        code, output, _ = self.run_tool("install.py", "--ask")
+        self.assertEqual(code, 0)
+        self.assertNotIn("Type yes", output)
+        self.assertEqual(self.settings.read_text(), installed)
+        # Running it again still updates the scripts.
+        new_script = (self.state_dir / "bin" / "hook.py").read_text()
+        self.assertNotEqual(new_script, "old version")
+
     def test_invalid_settings_are_refused(self):
         for text in ("{broken", "[]", '{"hooks": []}', '{"hooks": {"Stop": {}}}'):
             with self.subTest(text=text):

@@ -1,7 +1,8 @@
 # Claude Meter: build plan
 
 A personal macOS menu bar app that shows Claude Code usage limits and session
-status in real time. One user, one Mac. No distribution.
+status in real time. Shared as source code on GitHub. There is no ready-made
+download, because that needs a paid Apple developer certificate.
 
 ## 1. What the user sees
 

@@ -71,7 +71,7 @@ public func statusMessage(state: LimitsState, now: Double) -> String? {
     switch state {
     case .missing:
         return "No usage data yet. Send a prompt in Claude Code. "
-            + "If this message stays, run the Claude Meter settings installer."
+            + "If this message stays, run \"make setup\" in the claude-meter folder."
     case .unreadable:
         return "The usage data could not be read. "
             + "Send a prompt in Claude Code to save it again."
