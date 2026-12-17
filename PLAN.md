@@ -11,7 +11,7 @@ status in real time. One user, one Mac. No distribution.
 
 ### Dropdown (click the menu bar item)
 - 5-hour and weekly limits: percentage, bar, reset time, countdown.
-- Pace forecast.
+- Pace forecast under the 5-hour limit, weekly budget under the weekly limit.
 - List of all sessions with status.
 - "Updated Ns ago".
 - Controls: Pin to screen, opacity slider, Fade text too, Click-through,
@@ -90,6 +90,14 @@ Docs: https://code.claude.com/docs/en/hooks
   `time_to_limit = (100 - used) * elapsed / used`.
   Warn if `time_to_limit` is shorter than the time to reset. Show nothing in the
   first 10 minutes of a window or below 3% used, because it is too noisy.
+- Weekly budget, only in the dropdown:
+  - `daily budget = (100 - used) / days left until resets_at`.
+  - If the average pace lasts: "Use about 12% a day to last until the reset".
+  - If it does not: "On pace to run out Friday. Use about 6% a day to last."
+  - With less than 1 day left: "47% left until the reset".
+  - At 100%: "Weekly limit reached", at any time in the window.
+  - Show nothing in the first 24 hours of the window or below 3% used.
+  - Gray after 15 minutes without new data, like the limits. Hidden after 24 hours.
 - If `resets_at` has passed, show "Reset, waiting for new data", not the old number.
 - Gray out limits when the last update is more than 15 minutes old.
 - Mark a Working session inactive after 15 minutes without an event.
@@ -100,6 +108,12 @@ Docs: https://code.claude.com/docs/en/hooks
 ### Alerts (macOS notifications)
 - 5-hour or weekly usage reaches 80% and 95%, once per window each.
 - Pace says the limit comes before the reset, once per window.
+- "Your 5-hour limit is back" or "Your weekly limit is back", once per window:
+  - Sent when `resets_at` passes, if the last known usage was 95% or higher. It
+    works with old data, because nothing updates while the user is out of usage.
+  - If the Mac was asleep or the app was closed, sent when the app next runs, but
+    only if the reset was less than 2 hours ago.
+  - The 5-hour alert is skipped if the weekly limit is at 100% and has not reset.
 - A session needs the user.
 - A session finishes after running more than 2 minutes.
 

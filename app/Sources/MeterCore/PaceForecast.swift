@@ -19,11 +19,16 @@ public enum PaceForecast: Equatable {
         if elapsed < minimumElapsedSeconds { return nil }
         if window.usedPercentage < minimumUsedPercentage { return nil }
 
-        let remainingPercentage = 100 - window.usedPercentage
-        let secondsToLimit = remainingPercentage * elapsed / window.usedPercentage
+        let secondsToLimit = secondsToLimit(for: window, elapsed: elapsed)
         if secondsToLimit < secondsToReset {
             return .reachesLimit(inSeconds: secondsToLimit)
         }
         return .lastsUntilReset
+    }
+
+    /// Time until 100% at the average pace so far. Needs some usage, because it
+    /// divides by the used percentage.
+    static func secondsToLimit(for window: LimitWindow, elapsed: Double) -> Double {
+        (100 - window.usedPercentage) * elapsed / window.usedPercentage
     }
 }

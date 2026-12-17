@@ -18,6 +18,7 @@ func check<Value: Equatable>(_ name: String, _ actual: Value, _ expected: Value)
 let now: Double = 1_800_000_000
 let minute: Double = 60
 let hour: Double = 3_600
+let day: Double = 86_400
 
 /// Makes a fresh window that resets after the given number of seconds.
 func window(_ used: Double, resetsIn: Double, age: Double = 0) -> LimitWindow {
@@ -273,10 +274,116 @@ func checkLimitAlerts() {
 
     engine = AlertEngine(sentForReset: [:])
     check("alert: old data", titles(window(97, resetsIn: soon, age: 901)), [])
-    check("alert: after the reset", titles(window(97, resetsIn: 0)), [])
+    check("alert: no usage alert after the reset", titles(window(90, resetsIn: 0)), [])
     check("alert: pace", titles(window(50, resetsIn: 3 * hour)),
           ["5-hour limit may run out early"])
     check("alert: pace only once", titles(window(55, resetsIn: 3 * hour)), [])
+}
+
+func checkBackAlerts() {
+    let fiveHourBack = ["Your 5-hour limit is back"]
+    let weeklyBack = ["Your weekly limit is back"]
+
+    var engine = AlertEngine(sentForReset: [:])
+    func titles(_ fiveHour: LimitWindow?, _ sevenDay: LimitWindow? = nil,
+                after seconds: Double = 0) -> [String] {
+        let limits = UsageLimits(fiveHour: fiveHour, sevenDay: sevenDay)
+        return engine.check(limits: limits, sessions: [], now: now + seconds).map(\.title)
+    }
+    // Same as above, but for an app that has not sent anything yet.
+    func firstTitles(_ fiveHour: LimitWindow?, _ sevenDay: LimitWindow? = nil) -> [String] {
+        engine = AlertEngine(sentForReset: [:])
+        return titles(fiveHour, sevenDay)
+    }
+
+    check("back: 95%", firstTitles(window(95, resetsIn: 0)), fiveHourBack)
+    check("back: 94%", firstTitles(window(94, resetsIn: 0)), [])
+    check("back: weekly 95%", firstTitles(nil, window(95, resetsIn: 0)), weeklyBack)
+    check("back: weekly 94%", firstTitles(nil, window(94, resetsIn: 0)), [])
+    // The weekly data of someone who ran out days ago.
+    check("back: old data", firstTitles(nil, window(100, resetsIn: 0, age: 3 * day)), weeklyBack)
+
+    // Idle since the data was saved. Time passes, the file stays the same.
+    let idle = window(100, resetsIn: 10, age: hour)
+    check("back: before the reset", firstTitles(idle), [])
+    check("back: one second before", titles(idle, after: 9), [])
+    check("back: at the reset", titles(idle, after: 10), fiveHourBack)
+    check("back: only once", titles(idle, after: 11), [])
+    engine = AlertEngine(sentForReset: engine.sentForReset)
+    check("back: not repeated after a restart", titles(idle, after: 60), [])
+    check("back: next window", titles(window(96, resetsIn: 5 * hour), after: 5 * hour),
+          fiveHourBack)
+
+    // The Mac was asleep or the app was closed at the reset.
+    let twoHours = 2 * hour
+    check("back: just under 2 hours late",
+          firstTitles(window(100, resetsIn: -twoHours + 1, age: twoHours)), fiveHourBack)
+    check("back: 2 hours late", firstTitles(window(100, resetsIn: -twoHours, age: twoHours)), [])
+    check("back: weekly 2 hours late", firstTitles(nil, window(100, resetsIn: -twoHours)), [])
+
+    let usedUp = window(100, resetsIn: 30 * minute, age: day)
+    check("back: not while weekly is used up",
+          firstTitles(window(100, resetsIn: 0), usedUp), [])
+    check("back: then only the weekly alert",
+          titles(window(100, resetsIn: 0), usedUp, after: 30 * minute), weeklyBack)
+    let almostUsedUp = window(99, resetsIn: day, age: day)
+    check("back: weekly at 99% does not stop it",
+          firstTitles(window(100, resetsIn: 0), almostUsedUp), fiveHourBack)
+    check("back: weekly was used up but has reset",
+          firstTitles(window(100, resetsIn: 0), window(100, resetsIn: -3 * hour)), fiveHourBack)
+}
+
+func checkWeeklyBudget() {
+    func budget(_ used: Double, daysLeft: Double, age: Double = 0) -> WeeklyBudget? {
+        WeeklyBudget.make(for: window(used, resetsIn: daysLeft * day, age: age), now: now)
+    }
+    // `now` is a Friday in this time zone.
+    let utc = TimeZone(identifier: "UTC")!
+    func text(_ used: Double, daysLeft: Double) -> String? {
+        budget(used, daysLeft: daysLeft)?.text(timeZone: utc)
+    }
+
+    // 40% in 3 days means the other 60% takes 4.5 days. The reset is 4 away.
+    check("weekly: lasts", budget(40, daysLeft: 4), .lastsUntilReset(dailyPercentage: 15))
+    check("weekly: lasts, text", text(40, daysLeft: 4),
+          "Use about 15% a day to last until the reset")
+    // 60% in 3 days means the other 40% takes 2 days.
+    check("weekly: too fast", budget(60, daysLeft: 4),
+          .runsOutEarly(at: now + 2 * day, dailyPercentage: 10))
+    check("weekly: too fast, text", text(60, daysLeft: 4),
+          "On pace to run out Sunday. Use about 10% a day to last.")
+    check("weekly: even pace", budget(50, daysLeft: 3.5),
+          .lastsUntilReset(dailyPercentage: 50 / 3.5))
+    check("weekly: tiny budget", text(99, daysLeft: 2),
+          "On pace to run out Friday. Use less than 1% a day to last.")
+
+    check("weekly: exactly 1 day left", budget(40, daysLeft: 1),
+          .lastsUntilReset(dailyPercentage: 60))
+    check("weekly: less than 1 day left", text(53, daysLeft: 0.99), "47% left until the reset")
+    check("weekly: last day, even if too fast", budget(99, daysLeft: 0.99),
+          .lastDay(percentageLeft: 1))
+
+    check("weekly: 100%", text(100, daysLeft: 3), "Weekly limit reached")
+    check("weekly: 100% on the first day", budget(100, daysLeft: 6.5), .limitReached)
+    check("weekly: 100% on the last day", budget(100, daysLeft: 0.5), .limitReached)
+
+    let secondsShort = 1 / day
+    check("weekly: first 24 hours", budget(30, daysLeft: 6 + secondsShort), nil)
+    check("weekly: at 24 hours", budget(30, daysLeft: 6) != nil, true)
+    check("weekly: below 3%", budget(2.9, daysLeft: 3), nil)
+    check("weekly: at 3%", budget(3, daysLeft: 3) != nil, true)
+    check("weekly: below 3% on the last day", budget(2.9, daysLeft: 0.5), nil)
+
+    check("weekly: same text after 16 minutes", budget(40, daysLeft: 4, age: 16 * minute),
+          .lastsUntilReset(dailyPercentage: 15))
+    check("weekly: data is 24 hours old", budget(40, daysLeft: 4, age: day) != nil, true)
+    check("weekly: data is older", budget(40, daysLeft: 4, age: day + 1), nil)
+    check("weekly: after the reset", budget(40, daysLeft: 0), nil)
+
+    check("weekly: warning colors",
+          [budget(40, daysLeft: 4), budget(60, daysLeft: 4), budget(50, daysLeft: 0.5),
+           budget(100, daysLeft: 4)].map { $0?.isWarning },
+          [false, true, false, true])
 }
 
 func checkSessionAlerts() {
@@ -308,6 +415,8 @@ func checkSessionAlerts() {
 
 checkCountdown()
 checkLimitAlerts()
+checkBackAlerts()
+checkWeeklyBudget()
 checkSessionAlerts()
 try checkSessions()
 checkPinSettings()

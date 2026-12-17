@@ -11,6 +11,10 @@ public struct Alert: Equatable {
 public struct AlertEngine {
     static let thresholds = [95, 80]
     static let longTurnSeconds: Double = 2 * 60
+    /// From this usage on, the user is told when the limit is back.
+    static let nearlyUsedUpPercentage = 95
+    /// Later than this after a reset, "the limit is back" is old news.
+    static let backAlertSeconds: Double = 2 * 60 * 60
     /// Small differences in the reset time do not count as a new window.
     static let sameWindowSeconds: Double = 60
 
@@ -35,9 +39,16 @@ public struct AlertEngine {
         if let window = limits?.fiveHour {
             alerts += checkUsage(window, key: "five_hour", name: "5-hour", now: now)
             alerts += checkPace(window, now: now)
+            let isWeeklyUsedUp = isUsedUp(limits?.sevenDay, now: now)
+            alerts += checkBack(
+                window, key: "five_hour", name: "5-hour", isBlocked: isWeeklyUsedUp, now: now
+            )
         }
         if let window = limits?.sevenDay {
             alerts += checkUsage(window, key: "seven_day", name: "Weekly", now: now)
+            alerts += checkBack(
+                window, key: "seven_day", name: "weekly", isBlocked: false, now: now
+            )
         }
         alerts += checkSessions(sessions, now: now)
         return alerts
@@ -69,6 +80,31 @@ public struct AlertEngine {
             body: "At this pace, you reach it in \(formatDuration(seconds)). "
                 + "It resets in \(formatDuration(window.resetsAt - now))."
         )]
+    }
+
+    /// Reports a reset after high usage. This works with old data on purpose,
+    /// because nothing updates the data while the user is out of usage.
+    private mutating func checkBack(
+        _ window: LimitWindow, key: String, name: String, isBlocked: Bool, now: Double
+    ) -> [Alert] {
+        guard window.hasReset(now: now),
+              now - window.resetsAt < AlertEngine.backAlertSeconds,
+              window.shownPercentage >= AlertEngine.nearlyUsedUpPercentage,
+              markSent("\(key)-back", window)
+        else { return [] }
+        // A blocked alert still counts as sent. Otherwise it would show up late,
+        // together with the alert for the weekly limit.
+        if isBlocked { return [] }
+        return [Alert(
+            id: "\(key)-back",
+            title: "Your \(name) limit is back",
+            body: "It was at \(window.shownPercentage)% before the reset."
+        )]
+    }
+
+    private func isUsedUp(_ window: LimitWindow?, now: Double) -> Bool {
+        guard let window else { return false }
+        return window.usedPercentage >= 100 && !window.hasReset(now: now)
     }
 
     /// Returns true the first time it is called for a key in each window.

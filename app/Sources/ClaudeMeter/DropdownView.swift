@@ -22,6 +22,7 @@ struct DropdownView: View {
                 LimitRow(title: "5-hour limit", window: limits.fiveHour, now: model.now)
                 ForecastRow(window: limits.fiveHour, now: model.now)
                 LimitRow(title: "Weekly limit", window: limits.sevenDay, now: model.now)
+                BudgetRow(window: limits.sevenDay, now: model.now)
             }
             Divider()
             SessionList(
@@ -131,11 +132,35 @@ struct ForecastRow: View {
         // `flatMap` runs the closure only when there is a window.
         let forecast = window.flatMap { PaceForecast.make(for: $0, now: now) }
         if let text = forecastText(forecast) {
-            let isWarning = forecast != .lastsUntilReset
-            Label(text, systemImage: isWarning ? "exclamationmark.triangle.fill" : "checkmark.circle")
-                .font(.caption)
-                .foregroundStyle(isWarning ? Color.orange : Color.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            NoteRow(text: text, isWarning: forecast != .lastsUntilReset)
         }
+    }
+}
+
+struct BudgetRow: View {
+    let window: LimitWindow?
+    let now: Double
+
+    var body: some View {
+        if let window, let budget = WeeklyBudget.make(for: window, now: now) {
+            let isOld = window.isOld(now: now)
+            NoteRow(text: budget.text(), isWarning: budget.isWarning, isOld: isOld)
+        }
+    }
+}
+
+/// A small line of advice under a limit.
+private struct NoteRow: View {
+    let text: String
+    let isWarning: Bool
+    var isOld = false
+
+    var body: some View {
+        Label(text, systemImage: isWarning ? "exclamationmark.triangle.fill" : "checkmark.circle")
+            .font(.caption)
+            // Old data keeps its icon, but is always gray.
+            .foregroundStyle(isWarning && !isOld ? Color.orange : Color.secondary)
+            .opacity(isOld ? 0.5 : 1)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }
