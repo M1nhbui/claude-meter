@@ -20,7 +20,8 @@ This is an unofficial project. It is not made or supported by Anthropic.
 
 ## What you need
 
-- macOS 14 or later. So far it has only been used on macOS 27 with Apple silicon.
+- macOS 15 or later on Apple silicon. It was made on macOS 27, and the tests
+  also pass on macOS 15 and 26. macOS 14 and Intel Macs may work, but are untested.
 - [Claude Code](https://code.claude.com/docs), used in a terminal, with a paid
   Claude plan such as Pro or Max. API key accounts have no usage limits to show.
 - Apple's Command Line Tools. Install them with `xcode-select --install`. You do
