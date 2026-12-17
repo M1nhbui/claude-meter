@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/logo.png" alt="Claude Meter logo" width="128">
+</p>
+
 # Claude Meter
 
 A small macOS menu bar app that shows your Claude Code usage limits and what
