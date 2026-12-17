@@ -139,7 +139,103 @@ func checkReader() throws {
           .loaded(UsageLimits(fiveHour: nil, sevenDay: expected.sevenDay)))
 }
 
+func checkSessions() throws {
+    func session(_ id: String, _ status: SessionStatus, age: Double) -> Session {
+        Session(id: id, project: "p", status: status,
+                turnStartedAt: now - age - 60, lastEventAt: now - age)
+    }
+    func urgent(_ sessions: Session...) -> String? {
+        mostUrgentSession(sessions, now: now)?.id
+    }
+    let working = session("working", .working, age: 1)
+    let done = session("done", .done, age: 100)
+    let needsYou = session("needs", .needsYou, age: 1000)
+    check("session: needs you is first", urgent(working, done, needsYou), "needs")
+    check("session: done before working", urgent(working, done), "done")
+    check("session: working", urgent(working), "working")
+    check("session: newest of equals", urgent(done, session("newer", .done, age: 5)), "newer")
+    check("session: stopped is not shown", urgent(session("s", .stopped, age: 1)), nil)
+    check("session: at 15 minutes", urgent(session("w", .working, age: 900)), "w")
+    check("session: inactive after 15 minutes", urgent(session("w", .working, age: 901)), nil)
+    check("session: none", urgent(), nil)
+    check("session: working time", working.timeText(now: now), "1m")
+    check("session: time since done", done.timeText(now: now), "1m ago")
+
+    let files = FileManager.default
+    let folder = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? files.removeItem(at: folder) }
+    let reader = SessionsReader(stateFolder: folder)
+    check("sessions: missing folder", reader.read(), [])
+    check("sessions: does not create the folder", files.fileExists(atPath: folder.path), false)
+
+    let sessionsFolder = folder.appendingPathComponent("sessions")
+    try files.createDirectory(at: sessionsFolder, withIntermediateDirectories: true)
+    let good = """
+    {"session_id": "a", "project": "p", "status": "needs_you",
+     "turn_started_at": 1799999000, "last_event_at": 1799999500}
+    """
+    for (name, text) in [("a.json", good), ("b.json", "{broken"), ("a.json.tmp", good)] {
+        let file = sessionsFolder.appendingPathComponent(name)
+        try text.write(to: file, atomically: true, encoding: .utf8)
+    }
+    check("sessions: skips damaged and temporary files", reader.read(),
+          [Session(id: "a", project: "p", status: .needsYou,
+                   turnStartedAt: 1_799_999_000, lastEventAt: 1_799_999_500)])
+}
+
+func checkPinSettings() {
+    // A separate preferences store, so the app's real settings are not touched.
+    // A full path as the name keeps the store in a temporary folder.
+    let folder = FileManager.default.temporaryDirectory
+        .appendingPathComponent(UUID().uuidString)
+    let store = UserDefaults(suiteName: folder.appendingPathComponent("store").path)!
+    defer { try? FileManager.default.removeItem(at: folder) }
+
+    let settings = PinSettings(store: store)
+    check("settings: default opacity", settings.opacity, 0.6)
+    check("settings: click-through is off", settings.isClickThrough, false)
+    check("settings: fade text is off", settings.fadesText, false)
+    check("settings: no position yet", settings.position, nil)
+
+    var changeCount = 0
+    settings.onChange = { changeCount += 1 }
+    settings.isPinned = true
+    settings.opacity = 0.35
+    settings.fadesText = true
+    settings.isClickThrough = true
+    settings.position = CGPoint(x: -300, y: 40.5)
+    check("settings: reports changes", changeCount, 4)
+
+    let restarted = PinSettings(store: store)
+    check("settings: keeps pinned", restarted.isPinned, true)
+    check("settings: keeps opacity", restarted.opacity, 0.35)
+    check("settings: keeps fade text", restarted.fadesText, true)
+    check("settings: keeps click-through", restarted.isClickThrough, true)
+    check("settings: keeps position", restarted.position, CGPoint(x: -300, y: 40.5))
+
+    store.set(0.0, forKey: "opacity")
+    check("settings: never invisible", PinSettings(store: store).opacity, 0.1)
+}
+
+func checkPinnedPosition() {
+    let size = CGSize(width: 200, height: 100)
+    let main = CGRect(x: 0, y: 0, width: 1000, height: 800)
+    let left = CGRect(x: -1000, y: 0, width: 1000, height: 800)
+    func origin(_ saved: CGPoint?, _ screens: [CGRect]) -> CGPoint {
+        pinnedWindowOrigin(saved: saved, size: size, screens: screens)
+    }
+    let topRight = CGPoint(x: 784, y: 684)
+    let onLeft = CGPoint(x: -500, y: 300)
+    check("position: default is top right", origin(nil, [main, left]), topRight)
+    check("position: saved", origin(CGPoint(x: 10, y: 20), [main]), CGPoint(x: 10, y: 20))
+    check("position: second screen", origin(onLeft, [main, left]), onLeft)
+    check("position: screen was unplugged", origin(onLeft, [main]), topRight)
+}
+
 checkCountdown()
+try checkSessions()
+checkPinSettings()
+checkPinnedPosition()
 checkForecast()
 checkMenuBar()
 checkMessages()

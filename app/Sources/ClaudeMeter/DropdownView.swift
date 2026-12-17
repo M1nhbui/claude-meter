@@ -5,6 +5,8 @@ import SwiftUI
 /// The panel that opens from the menu bar item.
 struct DropdownView: View {
     let model: MeterModel
+    let settings: PinSettings
+    let hasShortcut: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -19,6 +21,8 @@ struct DropdownView: View {
                 ForecastRow(window: limits.fiveHour, now: model.now)
                 LimitRow(title: "Weekly limit", window: limits.sevenDay, now: model.now)
             }
+            Divider()
+            PinControls(settings: settings, hasShortcut: hasShortcut)
             Divider()
             footer
         }

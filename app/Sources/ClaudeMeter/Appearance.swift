@@ -1,5 +1,6 @@
 import AppKit
 import MeterCore
+import SwiftUI
 
 // An extension adds members to a type from elsewhere. This one works on an
 // optional level, where nil means "no current data" and is shown in gray.
@@ -10,6 +11,17 @@ extension Optional where Wrapped == UsageLevel {
         case .warning: return .systemYellow
         case .critical: return .systemRed
         case nil: return .systemGray
+        }
+    }
+}
+
+extension SessionStatus {
+    var color: Color {
+        switch self {
+        case .needsYou: return .orange
+        case .done: return .green
+        case .working: return .blue
+        case .stopped: return .gray
         }
     }
 }

@@ -2,16 +2,20 @@ import AppKit
 import MeterCore
 import SwiftUI
 
-/// Owns the menu bar item, the dropdown, and the one-second timer.
+/// Owns the menu bar item, the dropdown, the pinned window, and the timer.
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let model = MeterModel(stateFolder: MeterModel.defaultStateFolder())
+    private let settings = PinSettings(store: .standard)
     private let statusItem = NSStatusBar.system.statusItem(
         withLength: NSStatusItem.variableLength
     )
     private let popover = NSPopover()
     private var shownSummary: MenuBarSummary?
+    private var pinnedWindow: PinnedWindowController?
+    private var shortcut: GlobalShortcut?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        setUpPinnedWindow()
         setUpPopover()
         statusItem.button?.target = self
         // `#selector` names a method that AppKit calls on a click. Such methods
@@ -22,9 +26,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         startTimer()
     }
 
+    private func setUpPinnedWindow() {
+        let pinnedWindow = PinnedWindowController(model: model, settings: settings)
+        self.pinnedWindow = pinnedWindow
+        settings.onChange = { pinnedWindow.applySettings() }
+        // `[settings]` stores a reference to the settings in the closure.
+        shortcut = GlobalShortcut { [settings] in settings.isPinned.toggle() }
+    }
+
     private func setUpPopover() {
         // A hosting controller lets AppKit show a SwiftUI view.
-        let controller = NSHostingController(rootView: DropdownView(model: model))
+        let dropdown = DropdownView(
+            model: model,
+            settings: settings,
+            hasShortcut: shortcut?.isRegistered ?? false
+        )
+        let controller = NSHostingController(rootView: dropdown)
         controller.sizingOptions = .preferredContentSize
         popover.contentViewController = controller
         // Closes when the user clicks somewhere else.

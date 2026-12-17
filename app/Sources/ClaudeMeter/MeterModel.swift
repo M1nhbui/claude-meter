@@ -2,25 +2,30 @@ import Foundation
 import MeterCore
 import Observation
 
-/// The data that the menu bar item and the dropdown show.
+/// The data that the menu bar item, the dropdown, and the pinned window show.
 /// `@Observable` makes SwiftUI redraw a view when a value it uses changes.
 @Observable
 final class MeterModel {
     private(set) var state: LimitsState = .missing
+    private(set) var sessions: [Session] = []
     private(set) var now = Date().timeIntervalSince1970
 
-    private let reader: LimitsReader
+    private let limitsReader: LimitsReader
+    private let sessionsReader: SessionsReader
 
     init(stateFolder: URL) {
-        reader = LimitsReader(stateFolder: stateFolder)
+        limitsReader = LimitsReader(stateFolder: stateFolder)
+        sessionsReader = SessionsReader(stateFolder: stateFolder)
         refresh()
     }
 
-    /// Called every second. The file is tiny, and reading it each time is
-    /// simpler than watching it, because the script replaces the file.
+    /// Called every second. The files are tiny, and reading them each time
+    /// is simpler than watching them, because the scripts replace the files.
     func refresh() {
-        let newState = reader.read()
+        let newState = limitsReader.read()
         if newState != state { state = newState }
+        let newSessions = sessionsReader.read()
+        if newSessions != sessions { sessions = newSessions }
         now = Date().timeIntervalSince1970
     }
 
