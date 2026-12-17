@@ -63,14 +63,18 @@ project name (last folder of `cwd`), status, turn start time, last event time.
 
 | Status | Hook event |
 |---|---|
-| Working | `UserPromptSubmit`, `PostToolUse` |
+| Working | `UserPromptSubmit`, `PostToolUse`, `PostToolUseFailure` |
 | Needs you | `PermissionRequest` |
 | Done | `Stop` |
 | Stopped | `StopFailure`, `Interrupt` |
 | Removed from list | `SessionEnd` |
 
-- Use `"async": true` where supported, so hooks do not slow Claude Code.
-  The docs say it is ignored on `Interrupt`.
+- Use `"async": true` for `PostToolUse`, `PostToolUseFailure`, and
+  `PermissionRequest`, so they do not slow Claude Code. The turn start and end
+  hooks are not async, because their order matters. `SessionEnd` is not async,
+  because Claude Code is exiting. `Interrupt` ignores async.
+- Every command ends in `|| true`. Python exits with 2 if the script is missing,
+  and Claude Code would treat that as "block this prompt".
 - Async hooks can finish out of order. A late `PostToolUse` must not turn a
   finished turn back to Working.
 - Never print to stdout, never block a tool call, always exit 0.
@@ -89,6 +93,9 @@ Docs: https://code.claude.com/docs/en/hooks
 - If `resets_at` has passed, show "Reset, waiting for new data", not the old number.
 - Gray out limits when the last update is more than 15 minutes old.
 - Mark a Working session inactive after 15 minutes without an event.
+- The pinned window ignores a Done session after 15 minutes. It stays in the list.
+- Hide sessions after 12 hours without an event, because a crashed session never
+  reports its end. The app does not delete the files.
 
 ### Alerts (macOS notifications)
 - 5-hour or weekly usage reaches 80% and 95%, once per window each.

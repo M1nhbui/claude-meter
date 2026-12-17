@@ -34,5 +34,7 @@ install: build
 
 uninstall:
 	./app/quit_app.sh
+	-test ! -x "$(INSTALL_FOLDER)/$(APP)/Contents/MacOS/ClaudeMeter" || \
+		"$(INSTALL_FOLDER)/$(APP)/Contents/MacOS/ClaudeMeter" --remove-login-item
 	rm -rf "$(INSTALL_FOLDER)/$(APP)"
 	$(PYTHON) -B installer/uninstall.py --ask $(UNINSTALL_OPTIONS)

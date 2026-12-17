@@ -6,6 +6,8 @@ import SwiftUI
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let model = MeterModel(stateFolder: MeterModel.defaultStateFolder())
     private let settings = PinSettings(store: .standard)
+    private let loginItem = LoginItem()
+    private let notifier = Notifier(store: .standard)
     private let statusItem = NSStatusBar.system.statusItem(
         withLength: NSStatusItem.variableLength
     )
@@ -23,6 +25,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusItem.button?.action = #selector(togglePopover)
         statusItem.button?.imagePosition = .imageLeading
         updateMenuBarItem()
+        notifier.requestPermission()
         startTimer()
     }
 
@@ -39,6 +42,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let dropdown = DropdownView(
             model: model,
             settings: settings,
+            loginItem: loginItem,
+            notifier: notifier,
             hasShortcut: shortcut?.isRegistered ?? false
         )
         let controller = NSHostingController(rootView: dropdown)
@@ -51,8 +56,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func startTimer() {
         // `[weak self]` avoids a reference cycle, similar to std::weak_ptr.
         let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
-            self?.model.refresh()
-            self?.updateMenuBarItem()
+            // Stops here if this object is already gone.
+            guard let self else { return }
+            self.model.refresh()
+            self.updateMenuBarItem()
+            self.notifier.check(self.model)
         }
         // `.common` keeps the timer running while a menu is open.
         RunLoop.main.add(timer, forMode: .common)
@@ -78,6 +86,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         model.refresh()
+        // The user may have changed these in System Settings.
+        loginItem.refresh()
+        notifier.refreshPermission()
         NSApp.activate(ignoringOtherApps: true)
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
     }

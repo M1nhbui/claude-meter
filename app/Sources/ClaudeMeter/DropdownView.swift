@@ -6,6 +6,8 @@ import SwiftUI
 struct DropdownView: View {
     let model: MeterModel
     let settings: PinSettings
+    let loginItem: LoginItem
+    let notifier: Notifier
     let hasShortcut: Bool
 
     var body: some View {
@@ -22,7 +24,18 @@ struct DropdownView: View {
                 LimitRow(title: "Weekly limit", window: limits.sevenDay, now: model.now)
             }
             Divider()
-            PinControls(settings: settings, hasShortcut: hasShortcut)
+            SessionList(
+                sessions: sessionsByUrgency(model.sessions, now: model.now),
+                now: model.now
+            )
+            Divider()
+            PinControls(settings: settings, loginItem: loginItem, hasShortcut: hasShortcut)
+            if notifier.isBlocked {
+                Text("Alerts are off. Allow them in System Settings > Notifications.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             Divider()
             footer
         }

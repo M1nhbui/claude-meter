@@ -1,9 +1,10 @@
 import MeterCore
 import SwiftUI
 
-/// The pinned window controls in the dropdown.
+/// The pinned window and login controls in the dropdown.
 struct PinControls: View {
     let settings: PinSettings
+    let loginItem: LoginItem
     let hasShortcut: Bool
 
     var body: some View {
@@ -24,6 +25,17 @@ struct PinControls: View {
             }
             Toggle("Fade text too", isOn: binding(\.fadesText))
             Toggle("Click-through", isOn: binding(\.isClickThrough))
+            Toggle("Launch at login", isOn: Binding(
+                get: { loginItem.isEnabled },
+                set: { loginItem.setEnabled($0) }
+            ))
+            .disabled(!loginItem.isInstalled)
+            if let message = loginItem.message {
+                Text(message)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
         .toggleStyle(.checkbox)
     }

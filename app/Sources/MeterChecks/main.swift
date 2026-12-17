@@ -158,6 +158,18 @@ func checkSessions() throws {
     check("session: at 15 minutes", urgent(session("w", .working, age: 900)), "w")
     check("session: inactive after 15 minutes", urgent(session("w", .working, age: 901)), nil)
     check("session: none", urgent(), nil)
+    check("session: old done gives way to working",
+          urgent(session("old", .done, age: 901), working), "working")
+    let hour12 = 12 * hour
+    let all = [
+        session("inactive", .working, age: 901), session("stopped", .stopped, age: 1), working,
+        session("older", .done, age: 5000), done, needsYou, session("gone", .needsYou, age: hour12 + 1),
+    ]
+    check("session list: order, and hidden after 12 hours",
+          sessionsByUrgency(all, now: now).map(\.id),
+          ["needs", "done", "older", "working", "stopped", "inactive"])
+    check("session list: inactive label", all[0].statusText(now: now), "Inactive")
+    check("session list: inactive time", all[0].timeText(now: now), "15m ago")
     check("session: working time", working.timeText(now: now), "1m")
     check("session: time since done", done.timeText(now: now), "1m ago")
 
@@ -232,7 +244,71 @@ func checkPinnedPosition() {
     check("position: screen was unplugged", origin(onLeft, [main]), topRight)
 }
 
+func checkLimitAlerts() {
+    var engine = AlertEngine(sentForReset: [:])
+    // Returns the titles of the new alerts.
+    func titles(_ fiveHour: LimitWindow?, _ sevenDay: LimitWindow? = nil) -> [String] {
+        let limits = UsageLimits(fiveHour: fiveHour, sevenDay: sevenDay)
+        return engine.check(limits: limits, sessions: [], now: now).map(\.title)
+    }
+    let soon = minute // Close to the reset, so there is no pace alert.
+    check("alert: below 80", titles(window(79, resetsIn: soon)), [])
+    check("alert: 80", titles(window(80, resetsIn: soon)), ["5-hour limit at 80%"])
+    check("alert: 80 only once", titles(window(85, resetsIn: soon)), [])
+    check("alert: 95", titles(window(95, resetsIn: soon)), ["5-hour limit at 95%"])
+    check("alert: 95 only once", titles(window(99, resetsIn: soon)), [])
+    check("alert: weekly is separate", titles(nil, window(81, resetsIn: hour)),
+          ["Weekly limit at 81%"])
+
+    engine = AlertEngine(sentForReset: engine.sentForReset)
+    check("alert: not repeated after a restart", titles(window(99, resetsIn: soon)), [])
+    check("alert: reset time off by a second", titles(window(99, resetsIn: soon + 1)), [])
+    check("alert: new window", titles(window(82, resetsIn: soon + 20 * minute)),
+          ["5-hour limit at 82%"])
+
+    engine = AlertEngine(sentForReset: [:])
+    check("alert: jump past both sends one", titles(window(97, resetsIn: soon)),
+          ["5-hour limit at 97%"])
+    check("alert: nothing left after a jump", titles(window(97, resetsIn: soon)), [])
+
+    engine = AlertEngine(sentForReset: [:])
+    check("alert: old data", titles(window(97, resetsIn: soon, age: 901)), [])
+    check("alert: after the reset", titles(window(97, resetsIn: 0)), [])
+    check("alert: pace", titles(window(50, resetsIn: 3 * hour)),
+          ["5-hour limit may run out early"])
+    check("alert: pace only once", titles(window(55, resetsIn: 3 * hour)), [])
+}
+
+func checkSessionAlerts() {
+    var engine = AlertEngine(sentForReset: [:])
+    func session(_ status: SessionStatus, started: Double, lasted: Double) -> Session {
+        Session(id: "a", project: "demo", status: status,
+                turnStartedAt: now + started, lastEventAt: now + started + lasted)
+    }
+    func titles(_ sessions: Session...) -> [String] {
+        engine.check(limits: nil, sessions: sessions, now: now).map(\.title)
+    }
+    check("alert: not for sessions from before the start",
+          titles(session(.needsYou, started: 0, lasted: 5)), [])
+    check("alert: still waiting", titles(session(.needsYou, started: 0, lasted: 5)), [])
+    check("alert: working", titles(session(.working, started: 0, lasted: 10)), [])
+    check("alert: needs you", titles(session(.needsYou, started: 0, lasted: 15)),
+          ["Claude needs you"])
+    check("alert: done after more than 2 minutes",
+          titles(session(.done, started: 0, lasted: 121)), ["Claude is done"])
+    check("alert: done only once", titles(session(.done, started: 0, lasted: 125)), [])
+    check("alert: short turn", titles(session(.done, started: 200, lasted: 120)), [])
+    check("alert: next long turn", titles(session(.done, started: 400, lasted: 300)),
+          ["Claude is done"])
+    check("alert: stopped", titles(session(.stopped, started: 800, lasted: 300)), [])
+    check("alert: session ended", titles(), [])
+    check("alert: new session needs you", titles(session(.needsYou, started: 900, lasted: 1)),
+          ["Claude needs you"])
+}
+
 checkCountdown()
+checkLimitAlerts()
+checkSessionAlerts()
 try checkSessions()
 checkPinSettings()
 checkPinnedPosition()

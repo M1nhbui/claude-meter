@@ -19,6 +19,7 @@ public enum SessionStatus: String, Decodable {
 /// One Claude Code session, as saved by the hook script.
 public struct Session: Decodable, Equatable {
     static let inactiveSeconds: Double = 15 * 60
+    static let hiddenSeconds: Double = 12 * 60 * 60
 
     public let id: String
     public let project: String
@@ -48,9 +49,19 @@ public struct Session: Decodable, Equatable {
         status == .working && now - lastEventAt > Session.inactiveSeconds
     }
 
+    /// A crashed session never reports its end. The app does not delete files,
+    /// so it hides sessions that have been silent for very long.
+    public func isHidden(now: Double) -> Bool {
+        now - lastEventAt > Session.hiddenSeconds
+    }
+
+    public func statusText(now: Double) -> String {
+        isInactive(now: now) ? "Inactive" : status.label
+    }
+
     /// Working time of the current turn, or time since the last event.
     public func timeText(now: Double) -> String {
-        if status == .working { return formatDuration(now - turnStartedAt) }
+        if status == .working && !isInactive(now: now) { return formatDuration(now - turnStartedAt) }
         return formatDuration(now - lastEventAt) + " ago"
     }
 }
@@ -76,15 +87,33 @@ public struct SessionsReader {
     }
 }
 
-/// Picks the one session for the pinned window: Needs you, then Done, then
-/// Working. The most recent event decides between equals.
-public func mostUrgentSession(_ sessions: [Session], now: Double) -> Session? {
-    let order: [SessionStatus] = [.needsYou, .done, .working]
-    for status in order {
-        let matches = sessions.filter { $0.status == status && !$0.isInactive(now: now) }
-        if let newest = matches.max(by: { $0.lastEventAt < $1.lastEventAt }) {
-            return newest
+/// Sessions for the dropdown: Needs you, Done, Working, Stopped, Inactive.
+/// The most recent event comes first between equals.
+public func sessionsByUrgency(_ sessions: [Session], now: Double) -> [Session] {
+    func rank(_ session: Session) -> Int {
+        if session.isInactive(now: now) { return 4 }
+        switch session.status {
+        case .needsYou: return 0
+        case .done: return 1
+        case .working: return 2
+        case .stopped: return 3
         }
     }
-    return nil
+    return sessions
+        .filter { !$0.isHidden(now: now) }
+        // Compares the ranks first, then the times.
+        .sorted { (rank($0), -$0.lastEventAt) < (rank($1), -$1.lastEventAt) }
+}
+
+/// Picks the one session for the pinned window. Stopped and inactive sessions
+/// do not need attention. A finished one does, but only for a while.
+public func mostUrgentSession(_ sessions: [Session], now: Double) -> Session? {
+    sessionsByUrgency(sessions, now: now).first { session in
+        switch session.status {
+        case .needsYou: return true
+        case .done: return now - session.lastEventAt <= Session.inactiveSeconds
+        case .working: return !session.isInactive(now: now)
+        case .stopped: return false
+        }
+    }
 }
