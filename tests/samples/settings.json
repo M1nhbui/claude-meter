@@ -1,0 +1,31 @@
+{
+  "model": "opus",
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "matcher": "",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node '/Users/someone/.other-tool/logger.cjs' claude",
+            "timeout": 15
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "matcher": "",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node '/Users/someone/.other-tool/logger.cjs' claude",
+            "timeout": 15
+          }
+        ]
+      }
+    ]
+  },
+  "note": "café",
+  "tui": "fullscreen"
+}

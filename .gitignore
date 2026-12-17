@@ -1,0 +1,10 @@
+.DS_Store
+.build/
+build/
+dist/
+*.app
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.claude/settings.local.json

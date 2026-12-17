@@ -1,0 +1,9 @@
+{
+  "session_id": "sample-session",
+  "cwd": "/Users/someone/code/my-project",
+  "model": {"id": "claude-opus-5-5", "display_name": "Opus"},
+  "rate_limits": {
+    "five_hour": {"used_percentage": 71.4, "resets_at": 4000000000},
+    "seven_day": {"used_percentage": 41, "resets_at": 4000500000}
+  }
+}
