@@ -25,6 +25,11 @@ def parse_arguments(description):
         metavar="DIFF_ID",
         help="make the change, only if the diff still has this id",
     )
+    parser.add_argument(
+        "--ask",
+        action="store_true",
+        help="show the diff, then ask before making the change",
+    )
     arguments = parser.parse_args()
     # Follow a symlink, so that replacing the file keeps the link.
     arguments.settings = arguments.settings.expanduser().resolve()
@@ -79,8 +84,22 @@ def show_diff(path, old_text, new_text):
     return diff_id
 
 
+def ask_for_approval():
+    """Return True only for a clear yes. No terminal input means no."""
+    try:
+        answer = input("\nMake this change? Type yes to continue: ")
+    except EOFError:
+        answer = ""
+    if answer.strip().lower() == "yes":
+        return True
+    print("\nThe settings were not changed.")
+    return False
+
+
 def is_approved(arguments, diff_id):
     """Return False for a dry run. Stop if a different diff was approved."""
+    if arguments.ask:
+        return ask_for_approval()
     if arguments.apply is None:
         print("Dry run: nothing was changed.")
         print(f"To make this change, run again with: --apply {diff_id}")

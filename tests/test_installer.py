@@ -154,6 +154,20 @@ class InstallerTest(TemporaryStateTest):
         self.assertEqual(self.settings.read_text(), changed)
         self.assertFalse(self.state_dir.exists())
 
+    def test_ask_only_accepts_a_clear_yes(self):
+        self.apply("install.py")
+        installed = self.settings.read_text()
+        arguments = ["--settings", self.settings, "--state-dir", self.state_dir, "--ask"]
+        uninstaller = INSTALLER / "uninstall.py"
+        for answer in ("", "\n", "no\n", "y\n"):
+            with self.subTest(answer=answer):
+                code, output, _ = self.run_script(uninstaller, answer, arguments)
+                self.assertEqual(code, 0)
+                self.assertIn('-  "statusLine"', output)
+                self.assertEqual(self.settings.read_text(), installed)
+        self.run_script(uninstaller, "yes\n", arguments)
+        self.assertEqual(self.settings.read_text(), self.original)
+
     def test_invalid_settings_are_refused(self):
         for text in ("{broken", "[]", '{"hooks": []}', '{"hooks": {"Stop": {}}}'):
             with self.subTest(text=text):
